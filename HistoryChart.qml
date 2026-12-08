@@ -25,6 +25,11 @@ Column {
   property real minimumSpan: 10
   // A dashed reference line, such as the charge limit; NaN for none.
   property real markerValue: NaN
+  // A second series drawn over the first on the same scale, such as one
+  // consumer's share of the total. While it shows, the first is a muted line.
+  property var overlayPoints: []
+  property color overlayColor: Commons.Color.accent
+  readonly property bool overlaid: overlayPoints.length >= 2
 
   readonly property real lowest: {
     var low = 0
@@ -34,6 +39,7 @@ Column {
   readonly property real highest: {
     var high = 0
     for (var i = 0; i < points.length; i++) high = Math.max(high, points[i].value)
+    for (var j = 0; j < overlayPoints.length; j++) high = Math.max(high, overlayPoints[j].value)
     return high
   }
   readonly property real rangeMin: !isNaN(fixedMin) ? fixedMin : lowest * 1.15
@@ -75,6 +81,8 @@ Column {
       function onRangeMaxChanged() { chart.requestPaint() }
       function onColorChanged() { chart.requestPaint() }
       function onMarkerValueChanged() { chart.requestPaint() }
+      function onOverlayPointsChanged() { chart.requestPaint() }
+      function onOverlayColorChanged() { chart.requestPaint() }
     }
 
     onPaint: {
@@ -108,31 +116,41 @@ Column {
         for (var x = 0; x < width; x += dash * 2) ctx.fillRect(x, markerY, dash, 1)
       }
 
-      // Runs of points without a gap; each is drawn on its own.
-      var runs = [[points[0]]]
-      for (var i = 1; i < points.length; i++) {
-        if (points[i].at - points[i - 1].at > Energy.HISTORY_GAP_MS) runs.push([])
-        runs[runs.length - 1].push(points[i])
+      // Draws a series as runs of points without a gap, each on its own,
+      // with or without the area under it.
+      function drawSeries(series, color, filled) {
+        var runs = [[series[0]]]
+        for (var i = 1; i < series.length; i++) {
+          if (series[i].at - series[i - 1].at > Energy.HISTORY_GAP_MS) runs.push([])
+          runs[runs.length - 1].push(series[i])
+        }
+        ctx.fillStyle = Qt.rgba(color.r, color.g, color.b, 0.18)
+        ctx.strokeStyle = color
+        ctx.lineWidth = lineWidth
+        ctx.lineJoin = "round"
+        for (var r = 0; r < runs.length; r++) {
+          var run = runs[r]
+          if (run.length < 2) continue
+          if (filled) {
+            ctx.beginPath()
+            ctx.moveTo(px(run[0].at), baseline)
+            for (var j = 0; j < run.length; j++) ctx.lineTo(px(run[j].at), py(run[j].value))
+            ctx.lineTo(px(run[run.length - 1].at), baseline)
+            ctx.closePath()
+            ctx.fill()
+          }
+          ctx.beginPath()
+          ctx.moveTo(px(run[0].at), py(run[0].value))
+          for (var n = 1; n < run.length; n++) ctx.lineTo(px(run[n].at), py(run[n].value))
+          ctx.stroke()
+        }
       }
 
-      ctx.fillStyle = Qt.rgba(root.color.r, root.color.g, root.color.b, 0.18)
-      ctx.strokeStyle = root.color
-      ctx.lineWidth = lineWidth
-      ctx.lineJoin = "round"
-      for (var r = 0; r < runs.length; r++) {
-        var run = runs[r]
-        if (run.length < 2) continue
-        ctx.beginPath()
-        ctx.moveTo(px(run[0].at), baseline)
-        for (var j = 0; j < run.length; j++) ctx.lineTo(px(run[j].at), py(run[j].value))
-        ctx.lineTo(px(run[run.length - 1].at), baseline)
-        ctx.closePath()
-        ctx.fill()
-
-        ctx.beginPath()
-        ctx.moveTo(px(run[0].at), py(run[0].value))
-        for (var n = 1; n < run.length; n++) ctx.lineTo(px(run[n].at), py(run[n].value))
-        ctx.stroke()
+      if (root.overlaid) {
+        drawSeries(points, Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.4), false)
+        drawSeries(root.overlayPoints, root.overlayColor, true)
+      } else {
+        drawSeries(points, root.color, true)
       }
     }
   }

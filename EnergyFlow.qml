@@ -43,7 +43,10 @@ Column {
   // The node whose details show under the diagram: "", "charger", "system"
   // or "battery".
   property string page: ""
-  onAnimateChanged: if (!animate) page = ""
+  // The consumer whose history is drawn over the system total, or "".
+  property string focusedConsumer: ""
+  onPageChanged: focusedConsumer = ""
+  onAnimateChanged: if (!animate) { page = ""; focusedConsumer = "" }
 
   readonly property color textColor: Commons.Color.popups.text
   readonly property color accent: Commons.Color.accent
@@ -91,6 +94,7 @@ Column {
   }
   readonly property var hottestBatteryTemperature: batteryTemperatures.length ? Math.max.apply(null, batteryTemperatures) : batteryTemperature
   function watts(value, decimals) { return Model.formatWatts(value, decimals === undefined ? 1 : decimals) }
+  function opaque(color) { return Qt.rgba(color.r, color.g, color.b, 1) }
   function fixed(value, decimals) { return value === null || value === undefined ? "—" : value.toFixed(decimals) }
 
   spacing: Style.space(10)
@@ -459,18 +463,25 @@ Column {
       ]
     }
 
+    // The total, with the consumer picked in the legend below drawn over it.
     HistoryChart {
+      id: systemChart
       width: parent.width
+      readonly property var focusPoints: root.focusedConsumer ? Energy.series(root.history, root.focusedConsumer) : []
       title: root.t("chart.system")
-      caption: root.systemPoints.length ? root.t("chart.peak").arg(root.watts(Energy.peak(root.systemPoints), 0)) : ""
+      caption: root.focusedConsumer
+        ? (focusPoints.length ? root.t("chart.focusPeak").arg(root.t("consumer." + root.focusedConsumer)).arg(root.watts(Energy.peak(focusPoints), 1)) : "")
+        : (root.systemPoints.length ? root.t("chart.peak").arg(root.watts(Energy.peak(root.systemPoints), 0)) : "")
       emptyText: root.t("chart.collecting")
       startLabel: root.t("chart.start")
       endLabel: root.t("chart.now")
       points: root.systemPoints
       color: root.accent
+      overlayPoints: focusPoints
+      overlayColor: root.focusedConsumer ? root.opaque(root.sliceColors[root.focusedConsumer]) : root.accent
     }
 
-    // Where the system's power goes
+    // Where the system's power goes now; click one to graph it above.
     Column {
       width: parent.width
       spacing: Style.space(6)
@@ -503,20 +514,50 @@ Column {
         spacing: Style.space(10)
         Repeater {
           model: root.slices
-          Row {
-            visible: modelData.watts >= 0.05
-            spacing: Style.space(4)
+          Item {
+            id: legendItem
+            readonly property bool selected: root.focusedConsumer === modelData.id
+            readonly property real padding: Style.space(4)
+            visible: modelData.watts >= 0.05 || selected
+            implicitWidth: legendRow.implicitWidth + padding * 2
+            implicitHeight: legendRow.implicitHeight + padding
+
             Rectangle {
-              anchors.verticalCenter: parent.verticalCenter
-              width: Style.space(8)
-              height: width
-              radius: Style.space(2)
-              color: root.sliceColors[modelData.id]
+              anchors.fill: parent
+              radius: Style.space(4)
+              color: legendItem.selected ? root.accent : root.textColor
+              opacity: legendItem.selected ? 0.16 : (legendHit.containsMouse ? 0.08 : 0)
             }
-            Label { text: root.t("consumer." + modelData.id); opacity: 0.7; font.pixelSize: Style.font.caption }
-            Label { text: root.watts(modelData.watts, 1); font.pixelSize: Style.font.caption; font.bold: true }
+            Row {
+              id: legendRow
+              anchors.centerIn: parent
+              spacing: Style.space(4)
+              Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Style.space(8)
+                height: width
+                radius: Style.space(2)
+                color: root.sliceColors[modelData.id]
+              }
+              Label { text: root.t("consumer." + modelData.id); opacity: legendItem.selected ? 1 : 0.7; font.pixelSize: Style.font.caption }
+              Label { text: root.watts(modelData.watts, 1); font.pixelSize: Style.font.caption; font.bold: true }
+            }
+            MouseArea {
+              id: legendHit
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.focusedConsumer = legendItem.selected ? "" : modelData.id
+            }
           }
         }
+      }
+
+      Label {
+        visible: root.focusedConsumer === ""
+        text: root.t("consumers.hint")
+        font.pixelSize: Style.font.caption
+        opacity: 0.5
       }
     }
 

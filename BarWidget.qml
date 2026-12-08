@@ -1,4 +1,5 @@
 import QtQuick
+import QtQml.Models
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
@@ -44,7 +45,9 @@ BarWidget {
   property var designMah: null
   property var cycleCount: null
   property var batteryVolts: null
-  property string systemTotalFile: ""
+  // SMC power rails by key, read on every sample so the graphs have each
+  // consumer's history, not only while the card is open.
+  property var railFiles: ({})
   property var history: []
   // The graphs' history survives shell restarts in this file: loaded on the
   // first sample, saved every HISTORY_SAVE_EVERY records and on shutdown.
@@ -57,9 +60,10 @@ BarWidget {
   property bool historyLoaded: false
   property int recordsSinceSave: 0
 
-  // Card-only readings: SMC rails, temperatures and fans, thermal throttling.
-  property var sensorArguments: []
+  // SMC rail watts by key, from the latest sample.
   property var railWatts: ({})
+  // Card-only readings: temperatures and fans, thermal throttling.
+  property var sensorArguments: []
   property var temperatures: ({})
   property var fanRpms: []
   property var throttleReading: null
@@ -120,8 +124,25 @@ BarWidget {
   SysfsFile { id: batteryChargeFullDesign; path: root.batteryDir ? root.batteryDir + "/charge_full_design" : "" }
   SysfsFile { id: batteryCycles; path: root.batteryDir ? root.batteryDir + "/cycle_count" : "" }
   SysfsFile { id: batteryVoltage; path: root.batteryDir ? root.batteryDir + "/voltage_now" : "" }
-  // Read on every sample, open or not, so the card's graphs have a history.
-  SysfsFile { id: systemTotal; path: root.systemTotalFile }
+  Instantiator {
+    id: railReaders
+    model: Object.keys(root.railFiles)
+    delegate: SysfsFile {
+      required property string modelData
+      path: root.railFiles[modelData]
+    }
+  }
+
+  function readRails() {
+    var rails = {}
+    for (var i = 0; i < railReaders.count; i++) {
+      var reader = railReaders.objectAt(i)
+      if (!reader) continue
+      var watts = reader.readMicro()
+      if (watts !== null) rails[reader.modelData] = watts
+    }
+    return rails
+  }
 
   function sample() {
     var wasPluggedIn = pluggedIn
@@ -146,14 +167,19 @@ BarWidget {
     hardwareMinutesLeft = Model.hardwareMinutes(batteryStatus, batteryTimeToFull.readInteger(), batteryTimeToEmpty.readInteger(), chargeLimitPercent)
 
     batterySamples = Model.pushSample(batterySamples, Date.now(), batteryWatts, averageWindowMs)
-    if (!historyLoaded) loadHistory()
-    var previousHistory = history
-    history = Energy.pushHistory(history, Date.now(), {
-      system: systemTotal.readMicro(),
+    railWatts = readRails()
+    var record = {
+      system: systemWatts,
       input: inputWatts,
       battery: batteryWatts,
       level: levelPercent >= 0 ? levelPercent : null
-    })
+    }
+    var slices = Energy.breakdown(railWatts)
+    for (var i = 0; i < slices.length; i++) record[slices[i].id] = slices[i].watts
+
+    if (!historyLoaded) loadHistory()
+    var previousHistory = history
+    history = Energy.pushHistory(history, Date.now(), record)
     if (history !== previousHistory && ++recordsSinceSave >= historySaveEvery) saveHistory()
     if (popupOpen) {
       batteryVolts = batteryVoltage.readMicro()
@@ -190,7 +216,6 @@ BarWidget {
   }
 
   function applyDetails(output) {
-    var rails = {}
     var temps = {}
     var fans = []
     var throttle = null
@@ -198,10 +223,7 @@ BarWidget {
     var lines = String(output).split("\n")
     for (var i = 0; i < lines.length; i++) {
       var fields = lines[i].split("\t")
-      if (fields[0] === "rail" && fields.length >= 3) {
-        var watts = Model.microToUnit(fields[2])
-        if (watts !== null) rails[fields[1]] = watts
-      } else if (fields[0] === "temp" && fields.length >= 3) {
+      if (fields[0] === "temp" && fields.length >= 3) {
         var milliDegrees = Model.parseInteger(fields[2])
         if (milliDegrees !== null) temps[fields[1]] = milliDegrees / 1000
       } else if (fields[0] === "fan" && fields.length >= 3) {
@@ -214,7 +236,6 @@ BarWidget {
         khz = Model.parseInteger(fields[1])
       }
     }
-    railWatts = rails
     temperatures = temps
     fanRpms = fans
     cpuKhz = khz
@@ -240,7 +261,7 @@ BarWidget {
         root.mainsDir = found.mains
         root.batteryDir = found.battery
         root.sensorArguments = Energy.sensorArguments(text)
-        root.systemTotalFile = Energy.sensorFile(text, "rail", Energy.SYSTEM_TOTAL_RAIL)
+        root.railFiles = Energy.railFiles(text)
         if (root.batteryDir) root.sample()
       }
     }

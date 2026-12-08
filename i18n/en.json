@@ -71,5 +71,7 @@
   "battery.full": "Full",
   "battery.notCharging": "Not charging",
   "battery.limitShort": "%1% limit",
-  "battery.toLimitShort": "%1 → %2%"
+  "battery.toLimitShort": "%1 → %2%",
+  "chart.focusPeak": "%1 peak %2",
+  "consumers.hint": "Click one to see its history above"
 }

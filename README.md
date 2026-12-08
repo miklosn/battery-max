@@ -16,7 +16,8 @@ the battery, with moving dots. Click a part for its details below:
   much of the capacity is in use, the left and right USB-C sides'
   temperatures, and input over the last half hour.
 - **System**: total power over the last half hour, where it goes (CPU,
-  Thunderbolt/IO, memory, Radeon, SSD, Wi-Fi, display and the rest), CPU clock,
+  Thunderbolt/IO, memory, Radeon, SSD, Wi-Fi, display and the rest; click one
+  to draw its own history over the total), CPU clock,
   power profile, CPU, case and palm rest temperatures, fans and heat
   throttling.
 - **Battery**: charge level and charge/discharge power over the last half hour,

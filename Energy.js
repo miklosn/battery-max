@@ -12,6 +12,8 @@ var CONSUMERS = [
   { id: "wifi", rails: ["PAPC"] }
 ]
 var SYSTEM_TOTAL_RAIL = "PSTR"
+// Every slice's id, in stacking order, ending with the remainder.
+var CONSUMER_IDS = CONSUMERS.map(function(consumer) { return consumer.id }).concat(["rest"])
 
 function railKeys() {
   var keys = [SYSTEM_TOTAL_RAIL]
@@ -25,11 +27,24 @@ function railKeys() {
 var TEMPERATURE_KEYS = ["TCXC", "TB0T", "TB1T", "TB2T", "Ts1S", "Ts0S", "Ts0P", "TA0V", "TTLD", "TTRD"]
 var BATTERY_TEMPERATURE_KEYS = ["TB0T", "TB1T", "TB2T"]
 
-// Sensor files from discover.sh's "<kind> <KEY> <file>" lines, as
-// ["kind:KEY=file", ...] for details.sh. Only the rails and temperatures the
-// card shows, and every fan.
+// The rails' files from discover.sh's "<kind> <KEY> <file>" lines, as
+// { KEY: file }. The widget reads these itself on every sample, open or not,
+// so the graphs have each consumer's history.
+function railFiles(listing) {
+  var wanted = railKeys()
+  var files = {}
+  var lines = String(listing || "").split("\n")
+  for (var i = 0; i < lines.length; i++) {
+    var fields = lines[i].split("\t")
+    if (fields.length >= 3 && fields[0] === "rail" && wanted.indexOf(fields[1]) >= 0) files[fields[1]] = fields[2]
+  }
+  return files
+}
+
+// Sensor files for details.sh, which reads them only while the card is open,
+// as ["kind:KEY=file", ...]: the temperatures the card shows, and every fan.
 function sensorArguments(listing) {
-  var wanted = { rail: railKeys(), temp: TEMPERATURE_KEYS }
+  var wanted = { temp: TEMPERATURE_KEYS }
   var args = []
   var lines = String(listing || "").split("\n")
   for (var i = 0; i < lines.length; i++) {
@@ -64,18 +79,9 @@ function breakdown(railWatts) {
   return slices
 }
 
-// The file behind one sensor in discover.sh's listing, or "".
-function sensorFile(listing, kind, key) {
-  var lines = String(listing || "").split("\n")
-  for (var i = 0; i < lines.length; i++) {
-    var fields = lines[i].split("\t")
-    if (fields.length >= 3 && fields[0] === kind && fields[1] === key) return fields[2]
-  }
-  return ""
-}
-
-// Readings for the card's graphs ({ at, system, input, battery, level }, any
-// of them null): a record every HISTORY_STEP_MS, kept for HISTORY_WINDOW_MS.
+// Readings for the card's graphs ({ at, system, input, battery, level } and
+// each consumer's watts by id, any of them null): a record every
+// HISTORY_STEP_MS, kept for HISTORY_WINDOW_MS.
 // The open card samples faster; those extra readings are skipped so the
 // graphs' spacing stays even.
 var HISTORY_WINDOW_MS = 30 * 60 * 1000
@@ -83,7 +89,7 @@ var HISTORY_STEP_MS = 10000
 // Longer between records means the shell was down or the laptop asleep; the
 // graphs break the line there instead of bridging it.
 var HISTORY_GAP_MS = HISTORY_STEP_MS * 3
-var HISTORY_KEYS = ["system", "input", "battery", "level"]
+var HISTORY_KEYS = ["system", "input", "battery", "level"].concat(CONSUMER_IDS)
 
 function pushHistory(history, atMs, record) {
   var last = history.length > 0 ? history[history.length - 1] : null

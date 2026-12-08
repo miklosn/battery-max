@@ -19,6 +19,13 @@ function loadLibrary(name) {
 const Energy = loadLibrary("Energy.js")
 const Model = loadLibrary("Model.js")
 
+// A parsed record: every history key present, null unless given.
+function record(fields) {
+  const full = { at: fields.at }
+  for (const key of Energy.HISTORY_KEYS) full[key] = fields[key] === undefined ? null : fields[key]
+  return full
+}
+
 test("history keeps one record per step and only the last half hour", () => {
   const start = 1_000_000_000
   let history = []
@@ -35,7 +42,7 @@ test("saved history round-trips, rounded to a tenth", () => {
   const now = 2_000_000_000
   const saved = Energy.serializeHistory([{ at: now - 1000, system: 25.123, input: 86, battery: -3.456, level: 40 }])
   assert.deepEqual(JSON.parse(JSON.stringify(Energy.parseHistory(saved, now))),
-    [{ at: now - 1000, system: 25.1, input: 86, battery: -3.5, level: 40 }])
+    [record({ at: now - 1000, system: 25.1, input: 86, battery: -3.5, level: 40 })])
 })
 
 test("a damaged or hostile history file yields only what is usable", () => {
@@ -50,9 +57,36 @@ test("a damaged or hostile history file yields only what is usable", () => {
     { at: now - 9000, system: 7 }
   ]), now)
   assert.deepEqual(JSON.parse(JSON.stringify(parsed)), [
-    { at: now - 9000, system: 7, input: null, battery: null, level: null },
-    { at: now - 5000, system: null, input: null, battery: null, level: 50 }
+    record({ at: now - 9000, system: 7 }),
+    record({ at: now - 5000, level: 50 })
   ])
+})
+
+test("each consumer's watts are kept in the saved history", () => {
+  const now = 2_000_000_000
+  const slices = Energy.breakdown({ PSTR: 20, PC0R: 8.04, POLR: 2, PORR: 1 })
+  const fields = { at: now - 1000, system: 20 }
+  for (const slice of slices) fields[slice.id] = slice.watts
+  const parsed = Energy.parseHistory(Energy.serializeHistory([fields]), now)
+  assert.equal(parsed[0].cpu, 8)
+  assert.equal(parsed[0].io, 3)
+  assert.equal(parsed[0].rest, 9)
+  assert.deepEqual(JSON.parse(JSON.stringify(Energy.CONSUMER_IDS)), ["cpu", "io", "memory", "dgpu", "drives", "wifi", "rest"])
+})
+
+test("rail files are picked out of the discovery listing", () => {
+  const files = Energy.railFiles([
+    "rail\tPSTR\t/sys/class/hwmon/hwmon5/power40_input",
+    "rail\tPC0R\t/sys/class/hwmon/hwmon5/power1_input",
+    "rail\tPZ1G\t/sys/class/hwmon/hwmon5/power60_input",
+    "temp\tTCXC\t/sys/class/hwmon/hwmon5/temp3_input"
+  ].join("\n"))
+  assert.deepEqual(JSON.parse(JSON.stringify(files)), {
+    PSTR: "/sys/class/hwmon/hwmon5/power40_input",
+    PC0R: "/sys/class/hwmon/hwmon5/power1_input"
+  })
+  const args = Energy.sensorArguments("rail\tPSTR\t/a\ntemp\tTCXC\t/b\nfan\tfan1\t/c")
+  assert.deepEqual(JSON.parse(JSON.stringify(args)), ["temp:TCXC=/b", "fan:fan1=/c"], "the card's reader gets no rails")
 })
 
 test("series skips gaps and peak finds the highest value", () => {
