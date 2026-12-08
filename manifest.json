@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.miklosn.battery-max",
+  "name": "Battery Max",
+  "version": "1.0.0",
+  "author": "Miklos Niedermayer",
+  "description": "Charger capacity in the bar, and an energy card with live power flow, half-hour graphs, battery health and temperatures, read straight from sysfs and the Apple SMC",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Battery Max",
+    "description": "Charger capacity in the bar; power flow, graphs and battery health on click",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

@@ -1,0 +1,102 @@
+// Run with: node --test tests/*.test.js
+// Energy.js and Model.js are QML JavaScript libraries; dropping their
+// ".pragma library" line makes them plain scripts node can evaluate.
+const test = require("node:test")
+const assert = require("node:assert/strict")
+const fs = require("node:fs")
+const path = require("node:path")
+const vm = require("node:vm")
+
+function loadLibrary(name) {
+  const source = fs.readFileSync(path.join(__dirname, "..", name), "utf8").replace(/^\.pragma library\n/, "")
+  const context = vm.createContext({})
+  vm.runInContext(source, context)
+  return context
+}
+
+// Values made inside the vm context have its own prototypes, so results are
+// copied through JSON before deep comparisons.
+const Energy = loadLibrary("Energy.js")
+const Model = loadLibrary("Model.js")
+
+test("history keeps one record per step and only the last half hour", () => {
+  const start = 1_000_000_000
+  let history = []
+  history = Energy.pushHistory(history, start, { system: 20, input: null, battery: -5, level: 50 })
+  const skipped = Energy.pushHistory(history, start + 2000, { system: 99, input: null, battery: 0, level: 50 })
+  assert.equal(skipped, history, "a reading inside the step is skipped")
+  history = Energy.pushHistory(history, start + 10000, { system: 21, input: null, battery: -5, level: 50 })
+  assert.equal(history.length, 2)
+  history = Energy.pushHistory(history, start + Energy.HISTORY_WINDOW_MS + 5000, { system: 22, input: null, battery: -5, level: 49 })
+  assert.deepEqual(JSON.parse(JSON.stringify(history.map(record => record.system))), [21, 22], "records older than the window are dropped")
+})
+
+test("saved history round-trips, rounded to a tenth", () => {
+  const now = 2_000_000_000
+  const saved = Energy.serializeHistory([{ at: now - 1000, system: 25.123, input: 86, battery: -3.456, level: 40 }])
+  assert.deepEqual(JSON.parse(JSON.stringify(Energy.parseHistory(saved, now))),
+    [{ at: now - 1000, system: 25.1, input: 86, battery: -3.5, level: 40 }])
+})
+
+test("a damaged or hostile history file yields only what is usable", () => {
+  const now = 2_000_000_000
+  assert.equal(Energy.parseHistory("not json", now).length, 0)
+  assert.equal(Energy.parseHistory('{"at": 1}', now).length, 0)
+  const parsed = Energy.parseHistory(JSON.stringify([
+    { at: now - 40 * 60000, system: 5 },
+    { at: now + 60000, system: 5 },
+    { at: "soon", system: 5 },
+    { at: now - 5000, system: "<b>bold</b>", input: 1e9, level: 50 },
+    { at: now - 9000, system: 7 }
+  ]), now)
+  assert.deepEqual(JSON.parse(JSON.stringify(parsed)), [
+    { at: now - 9000, system: 7, input: null, battery: null, level: null },
+    { at: now - 5000, system: null, input: null, battery: null, level: 50 }
+  ])
+})
+
+test("series skips gaps and peak finds the highest value", () => {
+  const history = [{ at: 1, input: 80 }, { at: 2, input: null }, { at: 3, input: 90 }]
+  const points = Energy.series(history, "input")
+  assert.deepEqual(JSON.parse(JSON.stringify(points)), [{ at: 1, value: 80 }, { at: 3, value: 90 }])
+  assert.equal(Energy.peak(points), 90)
+  assert.equal(Energy.peak([]), null)
+})
+
+test("breakdown names each consumer and leaves the rest of the system total", () => {
+  const slices = Energy.breakdown({ PSTR: 20, PC0R: 8, PM0C: 1 })
+  const byId = Object.fromEntries(slices.map(slice => [slice.id, slice.watts]))
+  assert.equal(byId.cpu, 8)
+  assert.equal(byId.memory, 1)
+  assert.equal(byId.rest, 11)
+})
+
+test("health compares full capacity with design", () => {
+  assert.equal(Energy.healthPercent(6984, 8790), 79)
+  assert.equal(Energy.healthPercent(null, 8790), null)
+  assert.equal(Energy.healthPercent(6984, 0), null)
+})
+
+test("time estimates stop at the charge limit", () => {
+  // 50 of 100 Wh charging at 25 W towards an 80% limit: 1h12m, in 5-minute steps.
+  assert.equal(Model.minutesRemaining(50, 100, 80, 25), 70)
+  assert.equal(Model.minutesRemaining(85, 100, 80, 25), -1, "already past the limit")
+  assert.equal(Model.minutesRemaining(30, 100, 100, -15), 120)
+  assert.equal(Model.minutesRemaining(30, 100, 100, 0.2), -1, "too little flow to say")
+})
+
+test("the battery's own estimate is used only in its direction", () => {
+  assert.equal(Model.hardwareMinutes("Charging", 6720, 0), 112)
+  assert.equal(Model.hardwareMinutes("Discharging", 6720, 0), -1)
+  assert.equal(Model.hardwareMinutes("Full", 0, 0), -1)
+})
+
+test("supplies are found by type, skipping device batteries", () => {
+  const found = Model.discoverSupplies([
+    "supply\t/sys/class/power_supply/hid-mouse\tBattery\tDevice",
+    "supply\t/sys/class/power_supply/macsmc-ac\tMains\t",
+    "supply\t/sys/class/power_supply/macsmc-battery\tBattery\tSystem"
+  ].join("\n"))
+  assert.equal(found.mains, "/sys/class/power_supply/macsmc-ac")
+  assert.equal(found.battery, "/sys/class/power_supply/macsmc-battery")
+})
