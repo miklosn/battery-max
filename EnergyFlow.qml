@@ -63,6 +63,14 @@ Column {
 
   function t(key) { return strings ? strings.t(key) : key }
   function degrees(value) { return value === null ? "—" : Math.round(value) + "°C" }
+  // Plugged in and at the charge limit: charging has stopped on purpose.
+  readonly property bool holdingAtLimit: pluggedIn && chargeLimitPercent < 100 && levelPercent >= chargeLimitPercent
+  readonly property var timeTile: {
+    if (holdingAtLimit) return { title: t("battery.holding"), value: chargeLimitPercent + "%", hot: false }
+    if (!charging) return { title: t("battery.emptyIn"), value: timeText || "—", hot: false }
+    var title = chargeLimitPercent < 100 ? t("battery.limitIn").arg(chargeLimitPercent) : t("battery.fullIn")
+    return { title: title, value: timeText || "—", hot: false }
+  }
   function temperature(key) { return temperatures[key] === undefined ? null : temperatures[key] }
   readonly property var batteryTemperatures: {
     var values = []
@@ -550,7 +558,7 @@ Column {
     Tiles {
       model: [
         { title: root.t("battery.charge"), value: root.levelPercent < 0 ? "—" : root.levelPercent + "%", hot: false },
-        { title: root.charging ? root.t("battery.fullIn") : root.t("battery.emptyIn"), value: root.timeText || "—", hot: false },
+        root.timeTile,
         { title: root.t("battery.temperature"), value: root.degrees(root.hottestBatteryTemperature), hot: root.hottestBatteryTemperature !== null && root.hottestBatteryTemperature >= 40 }
       ]
     }

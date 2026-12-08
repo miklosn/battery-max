@@ -86,9 +86,17 @@ test("time estimates stop at the charge limit", () => {
 })
 
 test("the battery's own estimate is used only in its direction", () => {
-  assert.equal(Model.hardwareMinutes("Charging", 6720, 0), 112)
-  assert.equal(Model.hardwareMinutes("Discharging", 6720, 0), -1)
-  assert.equal(Model.hardwareMinutes("Full", 0, 0), -1)
+  assert.equal(Model.hardwareMinutes("Charging", 6720, 0, 100), 112)
+  assert.equal(Model.hardwareMinutes("Discharging", 6720, 0, 100), -1)
+  assert.equal(Model.hardwareMinutes("Full", 0, 0, 100), -1)
+})
+
+test("under a charge limit the time to full is not used", () => {
+  // The SMC counts to 100%: at 75% with an 80% limit it said 63 minutes.
+  assert.equal(Model.hardwareMinutes("Charging", 3780, 0, 80), -1)
+  assert.equal(Model.hardwareMinutes("Discharging", 0, 5400, 80), 90, "discharging is unaffected")
+  // The estimate to the limit instead: 65.3 of 86.9 Wh at 43.7 W to 80%.
+  assert.equal(Model.minutesRemaining(65.3, 86.9, 80, 43.7), 6)
 })
 
 test("supplies are found by type, skipping device batteries", () => {

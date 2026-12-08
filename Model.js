@@ -27,8 +27,11 @@ function discoverSupplies(listing) {
 }
 
 // Minutes from the battery's own time_to_full_now / time_to_empty_now
-// (seconds), or -1 when it gives none for the current direction.
-function hardwareMinutes(status, secondsToFull, secondsToEmpty) {
+// (seconds), or -1 when it gives none for the current direction. Apple's SMC
+// counts to 100% regardless of a charge limit, so under one its time to full
+// is ignored and the estimate to the limit is used instead.
+function hardwareMinutes(status, secondsToFull, secondsToEmpty, limitPercent) {
+  if (status === "Charging" && limitPercent < 100) return -1
   var seconds = status === "Charging" ? secondsToFull : status === "Discharging" ? secondsToEmpty : null
   if (seconds === null || seconds <= 0) return -1
   return Math.round(seconds / 60)

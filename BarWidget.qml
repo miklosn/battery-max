@@ -71,7 +71,8 @@ BarWidget {
 
   readonly property var averageBatteryWatts: Model.meanWatts(batterySamples)
   // The battery's own estimate (Apple's SMC fills time_to_*_now) is steady and
-  // allows for charging slowing near full; the averaged sum is only a fallback.
+  // allows for charging slowing near full; the averaged sum is the fallback,
+  // and the only estimate to a charge limit.
   readonly property bool hardwareTime: hardwareMinutesLeft >= 0
   readonly property int minutesLeft: hardwareTime
     ? hardwareMinutesLeft
@@ -140,7 +141,7 @@ BarWidget {
     chargeLimitPercent = threshold === null || threshold <= 0 ? 100 : threshold
 
     batteryStatus = batteryStatusFile.readText().trim()
-    hardwareMinutesLeft = Model.hardwareMinutes(batteryStatus, batteryTimeToFull.readInteger(), batteryTimeToEmpty.readInteger())
+    hardwareMinutesLeft = Model.hardwareMinutes(batteryStatus, batteryTimeToFull.readInteger(), batteryTimeToEmpty.readInteger(), chargeLimitPercent)
 
     batterySamples = Model.pushSample(batterySamples, Date.now(), batteryWatts, averageWindowMs)
     if (!historyLoaded) loadHistory()

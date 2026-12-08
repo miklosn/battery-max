@@ -63,5 +63,7 @@
   "surface.bottom": "Bottom",
   "surface.palmRest": "Palm rest",
   "surface.room": "Room (est.)",
-  "battery.sensors": "Temperature sensors"
+  "battery.sensors": "Temperature sensors",
+  "battery.limitIn": "To %1% in",
+  "battery.holding": "Holding at"
 }
