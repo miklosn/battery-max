@@ -7,7 +7,10 @@ Apple SMC.
 ![The widget on the bar](preview.png)
 
 In the bar: a battery filled to the charge level, and beside it the capacity
-the charger negotiated while plugged in (the averaged discharge on battery).
+the charger negotiated while plugged in, or the time left on battery. When the
+averaged draw on battery goes above 20 W, the watts appear after the time and
+the fill and watts take the theme's warning colour; above 25 W the urgent
+colour, with the watts in bold (`DRAW_BANDS_WATTS` in `Model.js`).
 
 Click it for an energy card: power flowing from the charger to the system and
 the battery, with moving dots. Click a part for its details below:
@@ -34,7 +37,14 @@ Right click opens Omarchy's power panel.
 - For the per-rail power, temperatures and fans: the Apple SMC hwmon driver
   (`macsmc_hwmon`). Without it the card shows the charger and battery only.
 
-Built and tested on a 2019 16" Intel MacBook Pro (T2) running Omarchy.
+Built and tested on:
+
+- MacBook Pro 16-inch, 2019 (`MacBookPro16,1`): Intel Core i9-9880H, T2
+  chip, Radeon graphics, 100 Wh battery, 100 W USB-C charger
+- Omarchy 4.6.0 with the `linux-t2` kernel 7.3.6
+
+Other machines may expose different sensors or none; the card leaves out
+what it can't read.
 
 ## Install
 

@@ -81,6 +81,20 @@ function formatMinutes(minutes) {
   return rest === 0 ? hours + "h" : hours + "h " + rest + "m"
 }
 
+// Discharge levels the bar warns at: above the first it turns the warning
+// colour, above the second the urgent one.
+var DRAW_BANDS_WATTS = [20, 25]
+
+// 0 under the first band, 1 past the first, 2 past the second.
+function drawBand(watts) {
+  if (watts === null || watts === undefined) return 0
+  var band = 0
+  for (var i = 0; i < DRAW_BANDS_WATTS.length; i++) {
+    if (watts > DRAW_BANDS_WATTS[i]) band = i + 1
+  }
+  return band
+}
+
 function formatWatts(watts, decimals) {
   if (watts === null) return "—"
   return watts.toFixed(decimals) + "W"

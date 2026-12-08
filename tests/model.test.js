@@ -142,3 +142,12 @@ test("supplies are found by type, skipping device batteries", () => {
   assert.equal(found.mains, "/sys/class/power_supply/macsmc-ac")
   assert.equal(found.battery, "/sys/class/power_supply/macsmc-battery")
 })
+
+test("draw bands warn above 20W and 25W", () => {
+  assert.equal(Model.drawBand(null), 0)
+  assert.equal(Model.drawBand(12), 0)
+  assert.equal(Model.drawBand(20), 0, "the band starts above its limit")
+  assert.equal(Model.drawBand(20.5), 1)
+  assert.equal(Model.drawBand(25), 1)
+  assert.equal(Model.drawBand(31), 2)
+})

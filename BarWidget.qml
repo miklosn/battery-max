@@ -298,13 +298,24 @@ BarWidget {
     }
   }
 
-  // The watts shown on the bar: the capacity the charger negotiated when
-  // plugged in, otherwise the averaged discharge, so the figure doesn't jitter.
-  readonly property var barWatts: {
-    if (pluggedIn) return chargerLimitWatts
+  // The averaged discharge on battery, so the band doesn't flicker.
+  readonly property var drawWatts: {
+    if (pluggedIn) return null
     var watts = averageBatteryWatts !== null ? averageBatteryWatts : batteryWatts
     return watts === null ? null : Math.abs(watts)
   }
+  readonly property int drawBand: Model.drawBand(drawWatts)
+  // Beside the battery: the capacity the charger negotiated when plugged in;
+  // on battery the time left, or the draw until there is an estimate.
+  readonly property string barText: {
+    if (pluggedIn) return chargerLimitWatts === null ? "" : Math.round(chargerLimitWatts) + "W"
+    if (minutesLeft >= 0) return Model.formatMinutes(minutesLeft)
+    return drawWatts === null ? "" : Math.round(drawWatts) + "W"
+  }
+  // Past a draw band the watts join the time, so the warning shows in
+  // grayscale themes too, where the warning and urgent colours are grey.
+  readonly property string barDrawText: drawBand > 0 && minutesLeft >= 0 && drawWatts !== null
+    ? Math.round(drawWatts) + "W" : ""
   readonly property bool lowBattery: !pluggedIn && levelPercent >= 0 && levelPercent <= 10
 
   function signedWatts(watts) {
@@ -338,7 +349,7 @@ BarWidget {
     Grid {
       id: gauge
       anchors.centerIn: parent
-      columns: button.vertical ? 1 : 2
+      columns: button.vertical ? 1 : 3
       columnSpacing: Style.space(6)
       rowSpacing: Style.space(2)
       horizontalItemAlignment: Grid.AlignHCenter
@@ -346,6 +357,10 @@ BarWidget {
       scale: button.pressScale
 
       readonly property color ink: button.active ? button.activeColor : button.foreground
+      // Past the draw bands the fill and the watts take the warning, then the
+      // urgent colour; the outline and the time stay the bar's.
+      readonly property color drawInk: root.lowBattery || root.drawBand >= 2 ? button.activeColor
+        : (root.drawBand === 1 ? Commons.Color.warning : gauge.ink)
 
       // A battery outline filled to the charge level; the watts sit beside it
       // in the bar's own font, where they stay readable.
@@ -356,8 +371,7 @@ BarWidget {
 
         readonly property real stroke: Math.max(1, Style.space(1.2))
         readonly property real inset: stroke + Style.space(1)
-        readonly property color fillColor: root.lowBattery ? button.activeColor
-          : (root.charging ? Commons.Color.accent : gauge.ink)
+        readonly property color fillColor: root.charging ? Commons.Color.accent : gauge.drawInk
 
         Rectangle {
           id: body
@@ -398,10 +412,20 @@ BarWidget {
       Text {
         textFormat: Text.PlainText
         visible: text !== ""
-        text: root.barWatts === null ? "" : Math.round(root.barWatts) + "W"
-        color: gauge.ink
+        text: root.barText
+        color: root.lowBattery ? button.activeColor : gauge.ink
         font.family: button.fontFamily
         font.pixelSize: button.vertical ? Style.font.caption : button.fontSize
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        visible: text !== ""
+        text: root.barDrawText
+        color: gauge.drawInk
+        font.family: button.fontFamily
+        font.pixelSize: button.vertical ? Style.font.caption : button.fontSize
+        font.bold: root.drawBand >= 2
       }
     }
   }
