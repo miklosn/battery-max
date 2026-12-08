@@ -63,13 +63,22 @@ Column {
 
   function t(key) { return strings ? strings.t(key) : key }
   function degrees(value) { return value === null ? "—" : Math.round(value) + "°C" }
-  // Plugged in and at the charge limit: charging has stopped on purpose.
-  readonly property bool holdingAtLimit: pluggedIn && chargeLimitPercent < 100 && levelPercent >= chargeLimitPercent
+  // On the charger but not charging. Under a limit the SMC pauses a few
+  // percent below it and holds there, so this isn't tied to reaching it.
+  readonly property bool paused: pluggedIn && !charging
+  readonly property bool limited: chargeLimitPercent < 100
+  // Under the battery in the diagram: what the time counts to, or why there
+  // is none.
+  readonly property string nodeTimeText: {
+    if (paused) return limited ? t("battery.limitShort").arg(chargeLimitPercent) : ""
+    if (charging && limited && timeText) return t("battery.toLimitShort").arg(timeText).arg(chargeLimitPercent)
+    return timeText
+  }
   readonly property var timeTile: {
-    if (holdingAtLimit) return { title: t("battery.holding"), value: chargeLimitPercent + "%", hot: false }
+    if (paused && limited) return { title: t("battery.paused"), value: t("battery.limitValue").arg(chargeLimitPercent), hot: false }
+    if (paused) return { title: t("battery.onCharger"), value: levelPercent >= 99 ? t("battery.full") : t("battery.notCharging"), hot: false }
     if (!charging) return { title: t("battery.emptyIn"), value: timeText || "—", hot: false }
-    var title = chargeLimitPercent < 100 ? t("battery.limitIn").arg(chargeLimitPercent) : t("battery.fullIn")
-    return { title: title, value: timeText || "—", hot: false }
+    return { title: limited ? t("battery.limitIn").arg(chargeLimitPercent) : t("battery.fullIn"), value: timeText || "—", hot: false }
   }
   function temperature(key) { return temperatures[key] === undefined ? null : temperatures[key] }
   readonly property var batteryTemperatures: {
@@ -341,7 +350,7 @@ Column {
               }
             }
             Label { anchors.horizontalCenter: parent.horizontalCenter; text: root.levelPercent < 0 ? "" : root.levelPercent + "%"; font.pixelSize: Style.font.caption; opacity: 0.7 }
-            Label { anchors.horizontalCenter: parent.horizontalCenter; text: root.timeText; font.bold: true }
+            Label { anchors.horizontalCenter: parent.horizontalCenter; text: root.nodeTimeText; font.bold: true }
           }
           NodeHit { target: "battery" }
         }

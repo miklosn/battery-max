@@ -65,5 +65,11 @@
   "surface.room": "Room (est.)",
   "battery.sensors": "Temperature sensors",
   "battery.limitIn": "To %1% in",
-  "battery.holding": "Holding at"
+  "battery.paused": "Charging paused",
+  "battery.limitValue": "%1% limit",
+  "battery.onCharger": "On charger",
+  "battery.full": "Full",
+  "battery.notCharging": "Not charging",
+  "battery.limitShort": "%1% limit",
+  "battery.toLimitShort": "%1 → %2%"
 }

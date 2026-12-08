@@ -74,9 +74,11 @@ BarWidget {
   // allows for charging slowing near full; the averaged sum is the fallback,
   // and the only estimate to a charge limit.
   readonly property bool hardwareTime: hardwareMinutesLeft >= 0
-  readonly property int minutesLeft: hardwareTime
-    ? hardwareMinutesLeft
-    : Model.minutesRemaining(energyWh, fullWh, chargeLimitPercent, averageBatteryWatts)
+  // On the charger but not charging (paused at a limit, or full) there is no
+  // time to give; the averaged flow would still hold the charging before it.
+  readonly property int minutesLeft: pluggedIn && !charging ? -1
+    : (hardwareTime ? hardwareMinutesLeft
+      : Model.minutesRemaining(energyWh, fullWh, chargeLimitPercent, averageBatteryWatts))
   readonly property bool charging: batteryStatus !== ""
     ? batteryStatus === "Charging"
     : averageBatteryWatts !== null && averageBatteryWatts > 0
