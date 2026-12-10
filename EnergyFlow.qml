@@ -12,7 +12,7 @@ Column {
   id: root
 
   property var strings: null
-  property bool animate: false
+  property bool cardOpen: false
   property bool pluggedIn: false
   property var chargerLimitWatts: null
   property var inputWatts: null
@@ -46,7 +46,7 @@ Column {
   // The consumer whose history is drawn over the system total, or "".
   property string focusedConsumer: ""
   onPageChanged: focusedConsumer = ""
-  onAnimateChanged: if (!animate) { page = ""; focusedConsumer = "" }
+  onCardOpenChanged: if (!cardOpen) { page = ""; focusedConsumer = "" }
 
   readonly property color textColor: Commons.Color.popups.text
   readonly property color accent: Commons.Color.accent
@@ -113,17 +113,17 @@ Column {
     opacity: 0.6
   }
 
-  // A link between two nodes: a faint track with dots moving along it, faster
-  // for more watts. Constant motion, so linear; still when animations are off.
+  // A link between two nodes: a track with arrows pointing the way the power
+  // flows, faint while nothing flows. Static, so an open card doesn't redraw
+  // every frame.
   component FlowLine: Item {
     id: line
     property real watts: 0
     property bool reversed: false
     property color color: root.accent
     readonly property bool flowing: watts > 0.5
-    readonly property int dotCount: 5
-    property real phase: 0
-    implicitHeight: Style.space(8)
+    readonly property int arrowCount: 3
+    implicitHeight: Style.space(10)
 
     Rectangle {
       anchors.verticalCenter: parent.verticalCenter
@@ -135,25 +135,17 @@ Column {
     }
 
     Repeater {
-      model: line.flowing ? line.dotCount : 0
-      Rectangle {
-        readonly property real position: (line.phase + index / line.dotCount) % 1
-        width: Style.space(5)
-        height: width
-        radius: width / 2
+      model: line.flowing ? line.arrowCount : 0
+      Text {
+        textFormat: Text.PlainText
+        text: line.reversed ? "‹" : "›"
         color: line.color
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+        font.bold: true
         anchors.verticalCenter: parent.verticalCenter
-        x: (line.reversed ? 1 - position : position) * (line.width - width)
-        opacity: Math.sin(position * Math.PI)
+        x: (index + 1) / (line.arrowCount + 1) * line.width - width / 2
       }
-    }
-
-    NumberAnimation on phase {
-      from: 0
-      to: 1
-      loops: Animation.Infinite
-      running: root.animate && line.flowing && Style.duration(1000) > 0
-      duration: Math.max(600, Math.round(6000 / Math.sqrt(Math.max(1, line.watts))))
     }
   }
 
@@ -174,7 +166,6 @@ Column {
       radius: Style.space(6)
       color: hit.selected ? root.accent : root.textColor
       opacity: hit.selected ? 0.16 : (hit.containsMouse ? 0.08 : 0)
-      Behavior on opacity { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
     }
   }
 
@@ -249,7 +240,6 @@ Column {
       width: parent.width * Math.max(0, Math.min(1, meter.fraction))
       radius: height / 2
       color: meter.color
-      Behavior on width { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
     }
   }
 
@@ -340,7 +330,6 @@ Column {
                   width: Math.max(0, (parent.width - Style.space(6)) * Math.max(0, root.levelPercent) / 100)
                   radius: Style.space(1.5)
                   color: root.levelPercent >= 0 && root.levelPercent <= 10 && !root.charging ? root.urgent : root.batteryFlowColor
-                  Behavior on width { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
                 }
               }
               Rectangle {
@@ -504,7 +493,6 @@ Column {
             height: stackedBar.height
             width: stackedBar.total > 0 ? stackedBar.width * modelData.watts / stackedBar.total : 0
             color: root.sliceColors[modelData.id]
-            Behavior on width { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
           }
         }
       }

@@ -7,13 +7,19 @@ Apple SMC.
 ![The widget on the bar](preview.png)
 
 In the bar: a battery filled to the charge level, and beside it the capacity
-the charger negotiated while plugged in, or the time left on battery. When the
+the charger negotiated while plugged in, or the time left on battery as
+h:mm (`2:40`), which keeps the same width as it counts down. The time
+comes from the average draw over the last five minutes, so it doesn't jump
+with every spike; an arrow beside it (`↓` or `↑`) shows where it's heading when
+the last minute's draw is at least 2 W and 20% off that average. When the
 averaged draw on battery goes above 20 W, the watts appear after the time and
 the fill and watts take the theme's warning colour; above 25 W the urgent
 colour, with the watts in bold (`DRAW_BANDS_WATTS` in `Model.js`).
 
 Click it for an energy card: power flowing from the charger to the system and
-the battery, with moving dots. Click a part for its details below:
+the battery, with arrows showing which way it flows. Nothing in it animates,
+so an open card only redraws when a reading changes. Click a part for its
+details below:
 
 - **Charger**: negotiated capacity, watts delivered, voltage × current, how
   much of the capacity is in use, the left and right USB-C sides'

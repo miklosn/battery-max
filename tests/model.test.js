@@ -151,3 +151,34 @@ test("draw bands warn above 20W and 25W", () => {
   assert.equal(Model.drawBand(25), 1)
   assert.equal(Model.drawBand(31), 2)
 })
+
+// A sample every ten seconds from startMs, one watts value per sample.
+function samplesEvery10s(startMs, wattsList) {
+  return wattsList.map((watts, index) => ({ at: startMs + index * 10000, watts }))
+}
+
+test("the mean weights each sample by how long it held", () => {
+  assert.equal(Model.meanWatts([]), null)
+  assert.equal(Model.meanWatts([{ at: 0, watts: -12 }]), -12)
+  // 50 s at -10 W, then a burst of quick -30 W samples over 2 s.
+  const samples = [{ at: 0, watts: -10 }, { at: 50000, watts: -10 }, { at: 51000, watts: -30 }, { at: 52000, watts: -30 }]
+  assert.ok(Math.abs(Model.meanWatts(samples) - -10.77) < 0.01, "the quick burst counts for 2 s, not half the samples")
+})
+
+test("draw trend needs two minutes of samples and a real change", () => {
+  assert.equal(Model.drawTrend(samplesEvery10s(0, Array(10).fill(-12).concat([-30, -30]))), 0, "under two minutes of history")
+  const steady = Array(24).fill(-12)
+  assert.equal(Model.drawTrend(samplesEvery10s(0, steady)), 0)
+  assert.equal(Model.drawTrend(samplesEvery10s(0, steady.concat([-13, -13, -13, -13, -13, -13]))), 0, "1 W is noise")
+  assert.equal(Model.drawTrend(samplesEvery10s(0, steady.concat([-25, -25, -25, -25, -25, -25]))), 1, "the draw jumped")
+  assert.equal(Model.drawTrend(samplesEvery10s(0, Array(24).fill(-25).concat([-8, -8, -8, -8, -8, -8]))), -1, "the draw dropped")
+  assert.equal(Model.drawTrend(samplesEvery10s(0, Array(24).fill(30).concat([60, 60, 60, 60, 60, 60]))), 1, "charging reads by size too")
+})
+
+test("the bar's clock time keeps one width", () => {
+  assert.equal(Model.formatClock(180), "3:00")
+  assert.equal(Model.formatClock(160), "2:40")
+  assert.equal(Model.formatClock(45), "0:45")
+  assert.equal(Model.formatClock(5), "0:05")
+  assert.equal(Model.formatClock(-1), "—")
+})
