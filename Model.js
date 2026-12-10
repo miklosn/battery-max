@@ -39,6 +39,15 @@ function hardwareMinutes(status, secondsToFull, secondsToEmpty, limitPercent) {
 
 // Instantaneous battery power swings by several watts between samples, so the
 // time estimate divides by the mean over a window instead.
+var AVERAGE_WINDOW_MS = 300000
+// The draw trend compares the last minute with the whole window, once the
+// window holds at least two minutes, and only counts a change of at least
+// 2 W and 20%: smaller moves are noise.
+var TREND_RECENT_MS = 60000
+var TREND_MIN_SPAN_MS = 120000
+var TREND_MIN_WATTS = 2
+var TREND_MIN_RATIO = 0.2
+
 function pushSample(samples, atMs, watts, windowMs) {
   var kept = []
   for (var i = 0; i < samples.length; i++)
@@ -47,11 +56,39 @@ function pushSample(samples, atMs, watts, windowMs) {
   return kept
 }
 
+// The time-weighted mean: each sample counts for as long as it held, so a
+// burst of quick samples while the card is open doesn't outweigh the rest.
 function meanWatts(samples) {
   if (samples.length === 0) return null
-  var sum = 0
-  for (var i = 0; i < samples.length; i++) sum += samples[i].watts
-  return sum / samples.length
+  if (samples.length === 1) return samples[0].watts
+  var weighted = 0
+  var span = 0
+  for (var i = 1; i < samples.length; i++) {
+    var held = samples[i].at - samples[i - 1].at
+    weighted += samples[i].watts * held
+    span += held
+  }
+  return span > 0 ? weighted / span : samples[samples.length - 1].watts
+}
+
+// 1 when the draw over the last minute is clearly above the window's mean,
+// -1 when clearly below, 0 otherwise or without enough history. Works on the
+// size of the draw, so it reads the same charging or discharging.
+function drawTrend(samples) {
+  if (samples.length < 3) return 0
+  var newest = samples[samples.length - 1].at
+  if (newest - samples[0].at < TREND_MIN_SPAN_MS) return 0
+  var overall = meanWatts(samples)
+  // One sample before the cut-off, so the recent mean spans the full minute.
+  var recentStart = newest - TREND_RECENT_MS
+  var firstRecent = 0
+  while (firstRecent < samples.length - 1 && samples[firstRecent + 1].at <= recentStart) firstRecent++
+  var recent = meanWatts(samples.slice(firstRecent))
+  if (overall === null || recent === null) return 0
+  var change = Math.abs(recent) - Math.abs(overall)
+  if (Math.abs(change) < TREND_MIN_WATTS) return 0
+  if (Math.abs(change) < Math.abs(overall) * TREND_MIN_RATIO) return 0
+  return change > 0 ? 1 : -1
 }
 
 // Minutes until the charge target (charging) or empty (discharging), or -1
@@ -93,6 +130,14 @@ function drawBand(watts) {
     if (watts > DRAW_BANDS_WATTS[i]) band = i + 1
   }
   return band
+}
+
+// The bar's compact time, "2:40": always h:mm, so its width holds steady as
+// the minutes change.
+function formatClock(minutes) {
+  if (minutes < 0) return "—"
+  var rest = minutes % 60
+  return Math.floor(minutes / 60) + ":" + (rest < 10 ? "0" : "") + rest
 }
 
 function formatWatts(watts, decimals) {

@@ -22,8 +22,8 @@ BarWidget {
 
   // Plug, unplug and charge state changes arrive as UPower signals and sample
   // at once; the timer only keeps the watts and the average current.
-  readonly property int sampleIntervalMs: popupOpen ? 2000 : 10000
-  readonly property int averageWindowMs: 180000
+  readonly property int sampleIntervalMs: popupOpen ? 5000 : 10000
+  readonly property int averageWindowMs: Model.AVERAGE_WINDOW_MS
 
   property string mainsDir: ""
   property string batteryDir: ""
@@ -74,15 +74,19 @@ BarWidget {
   readonly property var systemWatts: railWatts[Energy.SYSTEM_TOTAL_RAIL] === undefined ? null : railWatts[Energy.SYSTEM_TOTAL_RAIL]
 
   readonly property var averageBatteryWatts: Model.meanWatts(batterySamples)
-  // The battery's own estimate (Apple's SMC fills time_to_*_now) is steady and
-  // allows for charging slowing near full; the averaged sum is the fallback,
-  // and the only estimate to a charge limit.
-  readonly property bool hardwareTime: hardwareMinutesLeft >= 0
+  // Charging, the battery's own estimate (Apple's SMC fills time_to_full_now)
+  // allows for charging slowing near full; it counts to 100%, so a charge
+  // limit uses the averaged estimate. On battery the SMC's time_to_empty_now
+  // follows the draw of the moment, so the five-minute average is used, with
+  // the SMC only until there are samples.
+  readonly property int averagedMinutesLeft: Model.minutesRemaining(energyWh, fullWh, chargeLimitPercent, averageBatteryWatts)
+  readonly property bool hardwareTime: hardwareMinutesLeft >= 0 && (charging || averagedMinutesLeft < 0)
   // On the charger but not charging (paused at a limit, or full) there is no
   // time to give; the averaged flow would still hold the charging before it.
   readonly property int minutesLeft: pluggedIn && !charging ? -1
-    : (hardwareTime ? hardwareMinutesLeft
-      : Model.minutesRemaining(energyWh, fullWh, chargeLimitPercent, averageBatteryWatts))
+    : (hardwareTime ? hardwareMinutesLeft : averagedMinutesLeft)
+  // Which way the draw is heading: 1 rising, -1 falling, 0 steady.
+  readonly property int drawTrend: minutesLeft < 0 ? 0 : Model.drawTrend(batterySamples)
   readonly property bool charging: batteryStatus !== ""
     ? batteryStatus === "Charging"
     : averageBatteryWatts !== null && averageBatteryWatts > 0
@@ -178,9 +182,13 @@ BarWidget {
     for (var i = 0; i < slices.length; i++) record[slices[i].id] = slices[i].watts
 
     if (!historyLoaded) loadHistory()
-    var previousHistory = history
-    history = Energy.pushHistory(history, Date.now(), record)
-    if (history !== previousHistory && ++recordsSinceSave >= historySaveEvery) saveHistory()
+    // Assigned only when a record was added, so the charts repaint once per
+    // history step rather than on every sample.
+    var nextHistory = Energy.pushHistory(history, Date.now(), record)
+    if (nextHistory !== history) {
+      history = nextHistory
+      if (++recordsSinceSave >= historySaveEvery) saveHistory()
+    }
     if (popupOpen) {
       batteryVolts = batteryVoltage.readMicro()
       refreshDetails()
@@ -309,11 +317,14 @@ BarWidget {
   // on battery the time left, or the draw until there is an estimate.
   readonly property string barText: {
     if (pluggedIn) return chargerLimitWatts === null ? "" : Math.round(chargerLimitWatts) + "W"
-    if (minutesLeft >= 0) return Model.formatMinutes(minutesLeft)
+    if (minutesLeft >= 0) return Model.formatClock(minutesLeft)
     return drawWatts === null ? "" : Math.round(drawWatts) + "W"
   }
   // Past a draw band the watts join the time, so the warning shows in
   // grayscale themes too, where the warning and urgent colours are grey.
+  // Where the time is heading: down while the draw rises. Its slot stays
+  // reserved on battery, so the bar doesn't shift when it comes and goes.
+  readonly property string barTrendText: drawTrend > 0 ? "↓" : (drawTrend < 0 ? "↑" : "")
   readonly property string barDrawText: drawBand > 0 && minutesLeft >= 0 && drawWatts !== null
     ? Math.round(drawWatts) + "W" : ""
   readonly property bool lowBattery: !pluggedIn && levelPercent >= 0 && levelPercent <= 10
@@ -334,7 +345,8 @@ BarWidget {
     fixedHeight: vertical ? gauge.implicitHeight + scaledVerticalPadding * 2 : -1
     tooltipText: root.popupOpen ? "" : (root.pluggedIn
       ? strings.t("tooltipPlugged").arg(Model.formatWatts(root.chargerLimitWatts, 0)).arg(Model.formatWatts(root.inputWatts, 1)).arg(root.signedWatts(root.batteryWatts))
-      : strings.t("tooltipBattery").arg(Model.formatWatts(root.averageBatteryWatts === null ? null : -root.averageBatteryWatts, 1)).arg(Model.formatMinutes(root.minutesLeft)))
+      : strings.t("tooltipBattery").arg(Model.formatWatts(root.averageBatteryWatts === null ? null : -root.averageBatteryWatts, 1)).arg(Model.formatMinutes(root.minutesLeft))
+        + (root.drawTrend > 0 ? "\n" + strings.t("trendRising") : (root.drawTrend < 0 ? "\n" + strings.t("trendFalling") : "")))
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.RightButton) {
         root.popupOpen = false
@@ -349,7 +361,7 @@ BarWidget {
     Grid {
       id: gauge
       anchors.centerIn: parent
-      columns: button.vertical ? 1 : 3
+      columns: button.vertical ? 1 : 4
       columnSpacing: Style.space(6)
       rowSpacing: Style.space(2)
       horizontalItemAlignment: Grid.AlignHCenter
@@ -388,7 +400,6 @@ BarWidget {
             y: battery.inset
             height: body.height - battery.inset * 2
             width: (body.width - battery.inset * 2) * Math.max(0, Math.min(100, root.levelPercent)) / 100
-            Behavior on width { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
 
             Rectangle {
               anchors.fill: parent
@@ -420,6 +431,30 @@ BarWidget {
 
       Text {
         textFormat: Text.PlainText
+        visible: !root.pluggedIn && root.minutesLeft >= 0
+        width: Math.ceil(Math.max(downArrow.advanceWidth, upArrow.advanceWidth))
+        horizontalAlignment: Text.AlignHCenter
+        text: root.barTrendText
+        color: gauge.ink
+        font.family: button.fontFamily
+        font.pixelSize: button.vertical ? Style.font.caption : button.fontSize
+
+        TextMetrics {
+          id: downArrow
+          text: "↓"
+          font.family: button.fontFamily
+          font.pixelSize: button.vertical ? Style.font.caption : button.fontSize
+        }
+        TextMetrics {
+          id: upArrow
+          text: "↑"
+          font.family: button.fontFamily
+          font.pixelSize: button.vertical ? Style.font.caption : button.fontSize
+        }
+      }
+
+      Text {
+        textFormat: Text.PlainText
         visible: text !== ""
         text: root.barDrawText
         color: gauge.drawInk
@@ -447,7 +482,7 @@ BarWidget {
       EnergyFlow {
         width: parent.width
         strings: strings
-        animate: root.popupOpen
+        cardOpen: root.popupOpen
         pluggedIn: root.pluggedIn
         chargerLimitWatts: root.chargerLimitWatts
         inputWatts: root.inputWatts
